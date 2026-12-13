@@ -26,6 +26,13 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _non_negative_int(value: str) -> int:
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return number
+
+
 def _positive_float(value: str) -> float:
     number = float(value)
     if number <= 0:
@@ -48,6 +55,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--max-pages", type=_positive_int, help="stop after this many pages (default: no limit)"
+    )
+    parser.add_argument(
+        "--max-depth",
+        type=_non_negative_int,
+        help="follow links at most this many hops from the start URL, 0 = only the start page "
+        "(default: no limit)",
     )
     parser.add_argument(
         "--timeout",
@@ -107,6 +120,7 @@ async def crawl(
             fetcher,
             concurrency=args.concurrency,
             max_pages=args.max_pages,
+            max_depth=args.max_depth,
             robots=robots,
         )
         return await crawler.run(reporter)

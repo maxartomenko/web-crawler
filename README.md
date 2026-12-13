@@ -18,6 +18,7 @@ Useful options:
 ```
 -c, --concurrency N   pages fetched in parallel (default 5)
 --max-pages N         stop after N pages
+--max-depth N         follow links at most N hops from the start URL (0 = start page only)
 --rate R              at most R requests/second (defaults to robots.txt Crawl-delay if set)
 --timeout S           per-request timeout (default 10s)
 --retries N           retries for timeouts, connection errors, 429 and 5xx (default 2)
@@ -111,6 +112,14 @@ as well as the queue.
   RFC 9309: redirects are followed, any 4xx (401/403 included) means no restrictions, and a
   5xx or network error means stay out entirely. Python's `robotparser` treats 401/403 as
   "stay out", which predates the RFC, so the loader handles status codes itself.
+- **Crawler traps.** `crawlme.monzo.com` has `/blog/N.html` and `/products/N.html`
+  pagination that never seems to end: an unbounded crawl passed 39,000 pages and page 920
+  without hitting the last one. `--max-depth` caps how many hops from the start URL we go.
+  Pages at the limit are still fetched and their links printed, but not followed. A link
+  first seen too deep isn't marked as seen, so a shallower page can still bring it in range.
+  With several workers, depth is "hops along the path we found first", which can be longer
+  than the shortest path when a deep page finishes before a shallow one. That's close
+  enough for a safety limit; exact BFS depth would need level-by-level crawling.
 - One bad page never stops the crawl. It's reported with an error and the rest carries on.
 
 ## Trade-offs and what I'd do next

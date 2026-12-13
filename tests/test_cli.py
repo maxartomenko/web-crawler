@@ -45,9 +45,26 @@ async def test_ignore_robots_skips_fetching_it() -> None:
         ["ftp://example.com/"],
         ["--concurrency", "0", "https://example.com/"],
         ["--timeout", "-1", "https://example.com/"],
+        ["--max-depth", "-1", "https://example.com/"],
     ],
 )
 def test_rejects_bad_arguments(argv: list[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(argv)
     assert exc.value.code == 2
+
+
+async def test_max_depth_option_limits_the_crawl() -> None:
+    site = FakeSite(
+        {
+            "https://example.com/": html('<a href="/1">1</a>'),
+            "https://example.com/1": html('<a href="/2">2</a>'),
+            "https://example.com/2": html(""),
+        }
+    )
+    args = build_parser().parse_args(
+        ["--ignore-robots", "--max-depth", "1", "https://example.com/"]
+    )
+    stats = await crawl(args, io.StringIO(), transport=site.transport)
+    assert stats.pages == 2
+    assert site.requests == ["https://example.com/", "https://example.com/1"]

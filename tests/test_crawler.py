@@ -6,7 +6,7 @@ import pytest
 from crawler.crawler import Crawler, CrawlResult
 from crawler.fetcher import Fetcher
 from crawler.robots import RobotsPolicy
-from tests.fakesite import FakeSite, html, raw, redirect
+from tests.fakesite import FakeSite, Route, html, raw, redirect
 
 ROOT = "https://example.com/"
 
@@ -133,6 +133,60 @@ async def test_stops_after_max_pages() -> None:
     results, _ = await crawl(site, max_pages=5)
     assert len(results) == 5
     assert len(site.requests) == 5
+
+
+def chain(length: int) -> dict[str, Route]:
+    """ROOT -> /1 -> /2 -> ... -> /length, like an endless "next page" link."""
+    routes: dict[str, Route] = {ROOT: html('<a href="/1">next</a>')}
+    for i in range(1, length + 1):
+        routes[f"https://example.com/{i}"] = html(f'<a href="/{i + 1}">next</a>')
+    return routes
+
+
+async def test_max_depth_zero_fetches_only_the_start_page_but_lists_its_links() -> None:
+    site = FakeSite(chain(5))
+    results, _ = await crawl(site, max_depth=0)
+    assert site.requests == [ROOT]
+    assert results[ROOT].links == ("https://example.com/1",)
+
+
+async def test_max_depth_limits_how_many_links_away_from_the_start_we_go() -> None:
+    site = FakeSite(chain(10))
+    results, _ = await crawl(site, max_depth=2)
+    assert site.requests == [ROOT, "https://example.com/1", "https://example.com/2"]
+    # The deepest page we fetched still reports the link we chose not to follow.
+    assert results["https://example.com/2"].links == ("https://example.com/3",)
+
+
+async def test_max_depth_uses_the_shortest_path_to_a_page() -> None:
+    # /deep is 3 hops away via /a/b, but only 1 hop away directly.
+    site = FakeSite(
+        {
+            ROOT: html('<a href="/a">a</a><a href="/deep">deep</a>'),
+            "https://example.com/a": html('<a href="/b">b</a>'),
+            "https://example.com/b": html('<a href="/deep">deep</a>'),
+            "https://example.com/deep": html('<a href="/deeper">deeper</a>'),
+            "https://example.com/deeper": html(""),
+        }
+    )
+    await crawl(site, max_depth=2, concurrency=1)
+    assert "https://example.com/deeper" in site.requests
+    assert "https://example.com/b" in site.requests
+
+
+def test_link_seen_beyond_max_depth_can_still_be_scheduled_from_a_shallower_page() -> None:
+    # With several workers, a deep page can finish before a shallow one that links to the
+    # same URL. Seeing the URL too deep first must not stop us crawling it later.
+    crawler = Crawler(ROOT, Fetcher(FakeSite({}).client()), max_depth=1)
+    crawler._schedule("https://example.com/x", depth=2)
+    assert crawler._queue.qsize() == 0
+    crawler._schedule("https://example.com/x", depth=1)
+    assert crawler._queue.qsize() == 1
+
+
+def test_rejects_negative_max_depth() -> None:
+    with pytest.raises(ValueError, match="max_depth"):
+        Crawler(ROOT, Fetcher(FakeSite({}).client()), max_depth=-1)
 
 
 async def test_concurrency_is_bounded_and_actually_used() -> None:
