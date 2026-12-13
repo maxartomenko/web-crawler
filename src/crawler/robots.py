@@ -27,31 +27,32 @@ class RobotsPolicy:
         return cls(parser, user_agent)
 
 
-async def load_robots(client: httpx.AsyncClient, site_url: str, user_agent: str) -> RobotsPolicy:
-    """Fetch and parse robots.txt, following the usual conventions for failures.
+DISALLOW_ALL = "User-agent: *\nDisallow: /"
 
-    4xx means there are no rules. 401/403 are treated as "keep out", matching the stdlib
-    parser. A network error or 5xx is treated as "no rules" with a warning; arguably we
-    should back off instead, but for a one-off crawl that felt too strict.
+
+async def load_robots(client: httpx.AsyncClient, site_url: str, user_agent: str) -> RobotsPolicy:
+    """Fetch and parse robots.txt, handling failures as RFC 9309 section 2.3.1 says.
+
+    - Redirects are followed (the RFC asks for at least five hops).
+    - Any 4xx, 401 and 403 included, means the file is "unavailable": no restrictions.
+      Python's robotparser treats 401/403 as "keep out", which predates the RFC.
+    - A 5xx or a network error means the file is "unreachable": assume complete disallow,
+      because the server may be telling us to back off.
     """
     robots_url = urljoin(site_url, "/robots.txt")
     try:
-        response = await client.get(robots_url)
+        response = await client.get(robots_url, follow_redirects=True)
     except httpx.HTTPError as exc:
-        log.warning("couldn't fetch %s (%s), assuming no restrictions", robots_url, exc)
-        return RobotsPolicy.from_text("", user_agent)
-
-    if response.status_code in (401, 403):
         log.warning(
-            "%s returned %d, treating the whole site as disallowed",
-            robots_url,
-            response.status_code,
+            "couldn't fetch %s (%s), treating the whole site as disallowed", robots_url, exc
         )
-        return RobotsPolicy.from_text("User-agent: *\nDisallow: /", user_agent)
+        return RobotsPolicy.from_text(DISALLOW_ALL, user_agent)
+
+    status = response.status_code
+    if status >= 500:
+        log.warning("%s returned %d, treating the whole site as disallowed", robots_url, status)
+        return RobotsPolicy.from_text(DISALLOW_ALL, user_agent)
     if not response.is_success:
-        if response.status_code >= 500:
-            log.warning(
-                "%s returned %d, assuming no restrictions", robots_url, response.status_code
-            )
+        log.info("%s returned %d, assuming no restrictions", robots_url, status)
         return RobotsPolicy.from_text("", user_agent)
     return RobotsPolicy.from_text(response.text, user_agent)

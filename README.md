@@ -107,8 +107,10 @@ as well as the queue.
   parsed. Responses bigger than 5 MB are treated as errors.
 - **Retries** use exponential backoff for timeouts, connection errors, 429 and 5xx. Other
   4xx responses are reported straight away.
-- **robots.txt** is respected by default, including `Crawl-delay`. A missing file means
-  no restrictions. A 401/403 means stay out, which is what Python's `robotparser` does.
+- **robots.txt** is respected by default, including `Crawl-delay`. Failures follow
+  RFC 9309: redirects are followed, any 4xx (401/403 included) means no restrictions, and a
+  5xx or network error means stay out entirely. Python's `robotparser` treats 401/403 as
+  "stay out", which predates the RFC, so the loader handles status codes itself.
 - One bad page never stops the crawl. It's reported with an error and the rest carries on.
 
 ## Trade-offs and what I'd do next
