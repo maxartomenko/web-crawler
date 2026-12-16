@@ -45,8 +45,11 @@ https://crawlme.monzo.com/slow  [error: ReadTimeout]
 
 ```sh
 uv run pytest --cov=crawler
-uv run ruff check . && uv run mypy
+uv run ruff check . && uv run ruff format --check . && uv run mypy
 ```
+
+GitHub Actions runs the same checks on every pull request and push to `main`, with the tests
+on Python 3.11 to 3.14.
 
 None of the tests touch the network. `tests/fakesite.py` serves an in-memory site through
 `httpx.MockTransport`. It also records requests and peak concurrency, so the tests can check

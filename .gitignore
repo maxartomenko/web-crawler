@@ -7,3 +7,5 @@ __pycache__/
 .coverage
 htmlcov/
 dist/
+.idea/
+.DS_Store
